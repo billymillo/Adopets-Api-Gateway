@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -18,15 +17,28 @@ class AuthController extends Controller
         ]);
 
         $user = User::where('email', $request->email)->first();
+
         if (!$user || !Hash::check($request->password, $user->password)) {
             return response()->json([
                 'message' => 'Email atau password salah.'
             ], 401);
         }
+
+        // Ambil token
         $token = $user->createToken('auth_token')->plainTextToken;
+        
+        // Ambil Nama Role (Spatie)
+        $role = $user->getRoleNames()->first(); 
+
         return response()->json([
             'token_type' => 'Bearer',
             'access_token' => $token,
+            'name' => $user->name,
+            'role' => $role, // Penting untuk localStorage di Vue
+            'user' => [
+                'roles' => $user->getRoleNames(),
+                'permissions' => $user->getAllPermissions()->pluck('name'),
+            ]
         ]);
     }
 

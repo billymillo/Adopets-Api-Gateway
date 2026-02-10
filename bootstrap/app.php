@@ -15,17 +15,24 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
-            'admin' => \App\Http\Middleware\ValidateAdmin::class,
+            'role' => \Spatie\Permission\Middleware\RoleMiddleware::class,
+            'permission' => \Spatie\Permission\Middleware\PermissionMiddleware::class,
+            'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-    // Tangkap error jika URL tidak ditemukan
     $exceptions->render(function (NotFoundHttpException $e, Request $request) {
-        if ($request->is('api/*')) { // Jika request diawali dengan api/
+        if ($request->is('api/*')) {
             return response()->json([
                 'status'  => 'error',
                 'message' => 'Halaman tidak ditemukan',
             ], 404);
         }
+    });
+
+    $exceptions->render(function (\Spatie\Permission\Exceptions\UnauthorizedException $e, $request) {
+        return response()->json([
+            'message' => 'User does not have the right roles.',
+        ], 403);
     });
     })->create();

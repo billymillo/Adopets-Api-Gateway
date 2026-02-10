@@ -12,7 +12,19 @@ class UserController extends Controller
 {
     public function index()
     {
-        $users = User::orderBy('created_at', 'desc')->get();
+        $users = User::with(['roles.permissions'])->orderBy('created_at', 'desc')->get()->map(function($user) {
+            return [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->getRoleNames()->first() ?: 'adopter',
+                'permissions' => $user->getAllPermissions()->pluck('name'),
+                'email_verified_at' => $user->email_verified_at ? 'Verified' : 'Unverified',
+                'created_at' => $user->created_at->format('d M Y'),
+                'last_updated' => $user->updated_at->diffForHumans(),
+            ];
+        });
+
         return response()->json([
             'status' => 'success',
             'data' => $users
@@ -25,7 +37,7 @@ class UserController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email',
             'password' => 'required|string|min:6',
-            'role' => 'required|in:admin,adopter'
+            'role' => 'required|string' // Role yang dikirim dari Vue (admin, manager, dll)
         ]);
 
         if ($validator->fails()) {
@@ -36,25 +48,27 @@ class UserController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-            'role' => $request->role,
         ]);
 
+        $user->assignRole($request->role);
+
         return response()->json([
-            'message' => 'User berhasil dibuat',
+            'message' => 'User berhasil dibuat dengan role ' . $request->role,
             'data' => $user
         ], 201);
     }
 
     public function show($id)
     {
-        $user = User::find($id);
+        $user = User::with('roles')->find($id);
         if (!$user) {
             return response()->json(['message' => 'User tidak ditemukan'], 404);
         }
+        
+        $user->role = $user->getRoleNames()->first(); // Tempelkan role ke objek
         return response()->json(['data' => $user]);
     }
 
-    // 4. Update Data User (Edit)
     public function update(Request $request, $id)
     {
         $user = User::findOrFail($id);
@@ -62,7 +76,7 @@ class UserController extends Controller
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:users,email,' . $id,
-            'role' => 'required|in:admin,adopter',
+            'role' => 'required|string',
             'password' => 'nullable|string|min:6'
         ]);
 
@@ -70,27 +84,30 @@ class UserController extends Controller
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
-        $data = $request->only(['name', 'email', 'role']);
+        $user->name = $request->name;
+        $user->email = $request->email;
         
         if ($request->filled('password')) {
-            $data['password'] = Hash::make($request->password);
+            $user->password = Hash::make($request->password);
         }
+        $user->save();
 
-        $user->update($data);
+        $user->syncRoles($request->role);
 
         return response()->json([
-            'message' => 'Data user berhasil diperbarui',
+            'message' => 'Data user dan role berhasil diperbarui',
             'data' => $user
         ]);
     }
 
-    // 5. Hapus User (Delete)
     public function destroy($id)
     {
         $user = User::findOrFail($id);
+        
         if (auth()->id() == $id) {
             return response()->json(['message' => 'Tidak bisa menghapus akun sendiri'], 403);
         }
+
         $user->delete();
         return response()->json([
             'message' => 'User berhasil dihapus'
